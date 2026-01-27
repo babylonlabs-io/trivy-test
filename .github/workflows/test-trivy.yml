@@ -1,0 +1,90 @@
+name: Test Trivy Scanning
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch: # Manual trigger for testing
+
+jobs:
+  hadolint:
+    name: Dockerfile Lint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Run Hadolint
+        uses: hadolint/hadolint-action@v3.1.0
+        with:
+          dockerfile: Dockerfile
+          format: sarif
+          output-file: hadolint.sarif
+          no-fail: true
+
+      - name: Upload Hadolint SARIF to Security tab
+        uses: github/codeql-action/upload-sarif@v3
+        if: github.event.repository.visibility == 'public'
+        with:
+          sarif_file: hadolint.sarif
+          category: hadolint
+
+  build-and-scan:
+    name: Build & Trivy Scan
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Build Docker image locally
+        run: docker build -t trivy-test:${{ github.sha }} .
+
+      - name: Run Trivy (table output - logs)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: 'trivy-test:${{ github.sha }}'
+          format: 'table'
+          exit-code: '0' # Non-blocking for visibility
+          ignore-unfixed: true
+          vuln-type: 'os,library'
+          severity: 'CRITICAL,HIGH,MEDIUM'
+
+      - name: Run Trivy (SARIF output - Security tab)
+        uses: aquasecurity/trivy-action@0.28.0
+        if: github.event.repository.visibility == 'public'
+        with:
+          image-ref: 'trivy-test:${{ github.sha }}'
+          format: 'sarif'
+          output: 'trivy-results.sarif'
+          exit-code: '0'
+          ignore-unfixed: true
+          vuln-type: 'os,library'
+          severity: 'CRITICAL,HIGH,MEDIUM'
+
+      - name: Upload Trivy SARIF to GitHub Security tab
+        uses: github/codeql-action/upload-sarif@v3
+        if: github.event.repository.visibility == 'public'
+        with:
+          sarif_file: 'trivy-results.sarif'
+          category: trivy
+
+  test-blocking-mode:
+    name: Test Blocking Mode (CRITICAL only)
+    runs-on: ubuntu-latest
+    continue-on-error: true # Allow job to "fail" for testing purposes
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Build Docker image locally
+        run: docker build -t trivy-test:${{ github.sha }} .
+
+      - name: Run Trivy (blocking mode - fails on CRITICAL)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: 'trivy-test:${{ github.sha }}'
+          format: 'table'
+          exit-code: '1' # Fail workflow if CRITICAL vulnerabilities found
+          ignore-unfixed: true
+          vuln-type: 'os,library'
+          severity: 'CRITICAL'

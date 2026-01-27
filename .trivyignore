@@ -1,0 +1,9 @@
+# Trivy ignore file for testing CVE suppression
+# Add CVE IDs here to suppress them from scan results
+#
+# Example format:
+# CVE-2023-12345
+# CVE-2024-67890
+
+# Test: Uncomment a real CVE found in your scan to verify suppression works
+# CVE-XXXX-XXXXX
