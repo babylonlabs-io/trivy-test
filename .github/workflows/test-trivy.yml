@@ -26,11 +26,13 @@ jobs:
         run: |
           echo "## 🐳 Hadolint Dockerfile Analysis" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          if [ -n "$HADOLINT_RESULTS" ]; then
+
+          # Parse SARIF and extract readable results
+          ISSUES=$(jq -r '.runs[0].results[] | "- **\(.ruleId)** (line \(.locations[0].physicalLocation.region.startLine)): \(.message.text)"' hadolint.sarif 2>/dev/null)
+
+          if [ -n "$ISSUES" ]; then
             echo "### Issues Found" >> $GITHUB_STEP_SUMMARY
-            echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
-            echo "$HADOLINT_RESULTS" >> $GITHUB_STEP_SUMMARY
-            echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
+            echo "$ISSUES" >> $GITHUB_STEP_SUMMARY
           else
             echo "✅ **No issues found** - Dockerfile follows best practices" >> $GITHUB_STEP_SUMMARY
           fi
