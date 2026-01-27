@@ -18,6 +18,22 @@ jobs:
         uses: hadolint/hadolint-action@v3.1.0
         with:
           dockerfile: Dockerfile
+          format: tty
+          no-fail: true
+
+      - name: Add Hadolint results to Job Summary
+        run: |
+          echo "## 🐳 Hadolint Dockerfile Analysis" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
+          docker run --rm -i hadolint/hadolint < Dockerfile >> $GITHUB_STEP_SUMMARY 2>&1 || true
+          echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
+
+      - name: Run Hadolint (SARIF for Security tab)
+        uses: hadolint/hadolint-action@v3.1.0
+        if: github.event.repository.visibility == 'public'
+        with:
+          dockerfile: Dockerfile
           format: sarif
           output-file: hadolint.sarif
           no-fail: true
@@ -39,15 +55,24 @@ jobs:
       - name: Build Docker image locally
         run: docker build -t trivy-test:${{ github.sha }} .
 
-      - name: Run Trivy (table output - logs)
+      - name: Run Trivy (table output for summary)
         uses: aquasecurity/trivy-action@0.28.0
         with:
           image-ref: 'trivy-test:${{ github.sha }}'
           format: 'table'
+          output: 'trivy-table.txt'
           exit-code: '0' # Non-blocking for visibility
           ignore-unfixed: true
           vuln-type: 'os,library'
           severity: 'CRITICAL,HIGH,MEDIUM'
+
+      - name: Add Trivy results to Job Summary
+        run: |
+          echo "## 🔍 Trivy Vulnerability Scan Results" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
+          cat trivy-table.txt >> $GITHUB_STEP_SUMMARY
+          echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
 
       - name: Run Trivy (SARIF output - Security tab)
         uses: aquasecurity/trivy-action@0.28.0
