@@ -64,14 +64,15 @@ jobs:
           ignore-unfixed: true
           vuln-type: 'os,library'
           severity: 'CRITICAL,HIGH,MEDIUM'
+          trivyignores: ${{ hashFiles('.trivyignore') != '' && '.trivyignore' || '' }}
 
       - name: Add Trivy results to Job Summary
         run: |
-          echo "## 🔍 Trivy Vulnerability Scan Results" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
+          echo "## 🐳 Container Image Vulnerabilities" >> $GITHUB_STEP_SUMMARY
+          echo "Image: \`trivy-test:${{ github.sha }}\`" >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
           cat trivy-table.txt >> $GITHUB_STEP_SUMMARY
-          echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
 
       - name: Run Trivy (SARIF output - Security tab)
         uses: aquasecurity/trivy-action@0.28.0
@@ -84,6 +85,7 @@ jobs:
           ignore-unfixed: true
           vuln-type: 'os,library'
           severity: 'CRITICAL,HIGH,MEDIUM'
+          trivyignores: ${{ hashFiles('.trivyignore') != '' && '.trivyignore' || '' }}
 
       - name: Upload Trivy image SARIF to GitHub Security tab
         uses: github/codeql-action/upload-sarif@v4
@@ -92,8 +94,31 @@ jobs:
           sarif_file: 'trivy-results.sarif'
           category: trivy-image
 
-      # Filesystem scan - vulnerabilities map to repo files and appear in Security tab
-      - name: Run Trivy filesystem scan (for Security tab alerts)
+      # Filesystem scan - table output for Job Summary
+      - name: Run Trivy filesystem scan (table output)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: 'fs'
+          scan-ref: '.'
+          format: 'table'
+          output: 'trivy-fs-table.txt'
+          exit-code: '0'
+          ignore-unfixed: true
+          vuln-type: 'library'
+          severity: 'CRITICAL,HIGH,MEDIUM'
+          trivyignores: ${{ hashFiles('.trivyignore') != '' && '.trivyignore' || '' }}
+
+      - name: Add Trivy filesystem results to Job Summary
+        run: |
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "## 📦 Source Dependency Vulnerabilities" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          cat trivy-fs-table.txt >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+
+      # Filesystem scan - SARIF for Security tab (paths map to repo files)
+      - name: Run Trivy filesystem scan (SARIF output)
         uses: aquasecurity/trivy-action@0.28.0
         if: github.event.repository.visibility == 'public'
         with:
@@ -102,7 +127,10 @@ jobs:
           format: 'sarif'
           output: 'trivy-fs-results.sarif'
           exit-code: '0'
+          ignore-unfixed: true
+          vuln-type: 'library'
           severity: 'CRITICAL,HIGH,MEDIUM'
+          trivyignores: ${{ hashFiles('.trivyignore') != '' && '.trivyignore' || '' }}
 
       - name: Upload Trivy filesystem SARIF to GitHub Security tab
         uses: github/codeql-action/upload-sarif@v4
@@ -131,3 +159,4 @@ jobs:
           ignore-unfixed: true
           vuln-type: 'os,library'
           severity: 'CRITICAL'
+          trivyignores: ${{ hashFiles('.trivyignore') != '' && '.trivyignore' || '' }}
