@@ -6,6 +6,10 @@ on:
   pull_request:
   workflow_dispatch: # Manual trigger for testing
 
+permissions:
+  contents: read
+  security-events: write
+
 jobs:
   hadolint:
     name: Dockerfile Lint
