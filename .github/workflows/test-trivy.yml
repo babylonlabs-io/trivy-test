@@ -6,6 +6,10 @@ on:
   pull_request:
   workflow_dispatch: # Manual trigger for testing
 
+permissions:
+  contents: read
+  security-events: write
+
 jobs:
   hadolint:
     name: Dockerfile Lint
@@ -22,8 +26,23 @@ jobs:
           output-file: hadolint.sarif
           no-fail: true
 
+      - name: Add Hadolint results to Job Summary
+        run: |
+          echo "## 🐳 Hadolint Dockerfile Analysis" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+
+          # Parse SARIF and extract readable results
+          ISSUES=$(jq -r '.runs[0].results[] | "- **\(.ruleId)** (line \(.locations[0].physicalLocation.region.startLine)): \(.message.text)"' hadolint.sarif 2>/dev/null)
+
+          if [ -n "$ISSUES" ]; then
+            echo "### Issues Found" >> $GITHUB_STEP_SUMMARY
+            echo "$ISSUES" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "✅ **No issues found** - Dockerfile follows best practices" >> $GITHUB_STEP_SUMMARY
+          fi
+
       - name: Upload Hadolint SARIF to Security tab
-        uses: github/codeql-action/upload-sarif@v3
+        uses: github/codeql-action/upload-sarif@v4
         if: github.event.repository.visibility == 'public'
         with:
           sarif_file: hadolint.sarif
@@ -39,16 +58,54 @@ jobs:
       - name: Build Docker image locally
         run: docker build -t trivy-test:${{ github.sha }} .
 
-      - name: Run Trivy (table output - logs)
+      - name: Run Trivy (table output for summary)
         uses: aquasecurity/trivy-action@0.28.0
         with:
           image-ref: 'trivy-test:${{ github.sha }}'
           format: 'table'
+          output: 'trivy-table.txt'
           exit-code: '0' # Non-blocking for visibility
           ignore-unfixed: true
           vuln-type: 'os,library'
           severity: 'CRITICAL,HIGH,MEDIUM'
+          trivyignores: ${{ hashFiles('.trivyignore') != '' && '.trivyignore' || '' }}
 
+      - name: Add Trivy results to Job Summary
+        run: |
+          echo "## 🐳 Container Image Vulnerabilities" >> $GITHUB_STEP_SUMMARY
+          echo "Image: \`trivy-test:${{ github.sha }}\`" >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          cat trivy-table.txt >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+
+      # Filesystem scan - table output for Job Summary
+      # NOTE: Must run BEFORE any SARIF scans to avoid TRIVY_FORMAT env var pollution
+      - name: Run Trivy filesystem scan (table output)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: 'fs'
+          scan-ref: '.'
+          format: 'table'
+          output: 'trivy-fs-table.txt'
+          exit-code: '0'
+          ignore-unfixed: true
+          vuln-type: 'library'
+          severity: 'CRITICAL,HIGH,MEDIUM'
+          trivyignores: ${{ hashFiles('.trivyignore') != '' && '.trivyignore' || '' }}
+
+      - name: Add Trivy filesystem results to Job Summary
+        run: |
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "## 📦 Source Dependency Vulnerabilities" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          cat trivy-fs-table.txt >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+
+      # SARIF scans run last to prevent TRIVY_FORMAT env var from polluting table scans
+      # NOTE: Image SARIF paths (e.g., /app/package.json) don't map to repo files,
+      # so alerts won't appear in GitHub Security tab. Kept for demonstration only.
+      # For actual Security tab alerts, use the filesystem scan below.
       - name: Run Trivy (SARIF output - Security tab)
         uses: aquasecurity/trivy-action@0.28.0
         if: github.event.repository.visibility == 'public'
@@ -60,13 +117,36 @@ jobs:
           ignore-unfixed: true
           vuln-type: 'os,library'
           severity: 'CRITICAL,HIGH,MEDIUM'
+          trivyignores: ${{ hashFiles('.trivyignore') != '' && '.trivyignore' || '' }}
 
-      - name: Upload Trivy SARIF to GitHub Security tab
-        uses: github/codeql-action/upload-sarif@v3
+      - name: Upload Trivy image SARIF to GitHub Security tab
+        uses: github/codeql-action/upload-sarif@v4
         if: github.event.repository.visibility == 'public'
         with:
           sarif_file: 'trivy-results.sarif'
-          category: trivy
+          category: trivy-image
+
+      # Filesystem scan - SARIF for Security tab (paths map to repo files)
+      - name: Run Trivy filesystem scan (SARIF output)
+        uses: aquasecurity/trivy-action@0.28.0
+        if: github.event.repository.visibility == 'public'
+        with:
+          scan-type: 'fs'
+          scan-ref: '.'
+          format: 'sarif'
+          output: 'trivy-fs-results.sarif'
+          exit-code: '0'
+          ignore-unfixed: true
+          vuln-type: 'library'
+          severity: 'CRITICAL,HIGH,MEDIUM'
+          trivyignores: ${{ hashFiles('.trivyignore') != '' && '.trivyignore' || '' }}
+
+      - name: Upload Trivy filesystem SARIF to GitHub Security tab
+        uses: github/codeql-action/upload-sarif@v4
+        if: github.event.repository.visibility == 'public'
+        with:
+          sarif_file: 'trivy-fs-results.sarif'
+          category: trivy-fs
 
   test-blocking-mode:
     name: Test Blocking Mode (CRITICAL only)
@@ -88,3 +168,4 @@ jobs:
           ignore-unfixed: true
           vuln-type: 'os,library'
           severity: 'CRITICAL'
+          trivyignores: ${{ hashFiles('.trivyignore') != '' && '.trivyignore' || '' }}

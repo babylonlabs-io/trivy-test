@@ -1,18 +1,21 @@
-# Build stage
-FROM node:20-alpine AS builder
+# Build stage - intentionally bad for Hadolint testing
+FROM node:latest AS builder
 
+RUN cd /app || mkdir /app
 WORKDIR /app
 
-COPY package*.json ./
+ADD package*.json ./
 RUN npm ci
 
-COPY tsconfig.json ./
-COPY src ./src
+ADD tsconfig.json ./
+ADD src ./src
 
 RUN npm run build
 
 # Production stage
 FROM node:20-alpine
+
+RUN apk add curl wget
 
 WORKDIR /app
 
@@ -29,4 +32,4 @@ USER nodejs
 
 EXPOSE 3000
 
-CMD ["node", "dist/index.js"]
+CMD node dist/index.js
